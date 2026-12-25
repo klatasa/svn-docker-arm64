@@ -1,20 +1,18 @@
-# Alpine Linux with s6 service management
-FROM smebberson/alpine-base:3.2.0
+# Alpine Linux with s6-overlay (v3) service management
+FROM alpine:3.25
 
 	# Install Apache2 and other stuff needed to access svn via WebDav
-	# Install svn
-	# Installing utilities for SVNADMIN frontend
+	# Install svn and the s6-overlay process supervisor
+	# Installing utilities for SVNADMIN frontend (JSON is built into PHP 8; LDAP is enabled via conf.d)
 	# Create required folders
 	# Create the authentication file for http access
 	# Getting SVNADMIN interface
 RUN apk add --no-cache apache2 apache2-utils apache2-webdav mod_dav_svn &&\
-	apk add --no-cache subversion &&\
-	apk add --no-cache wget unzip php7 php7-apache2 php7-session php7-json php7-ldap &&\
-	apk add --no-cache php7-xml &&\	
-	sed -i 's/;extension=ldap/extension=ldap/' /etc/php7/php.ini &&\
+	apk add --no-cache subversion s6-overlay &&\
+	apk add --no-cache wget unzip php84 php84-apache2 php84-session php84-ldap php84-xml &&\
 	mkdir -p /run/apache2/ &&\
-	mkdir /home/svn/ &&\
-	mkdir /etc/subversion &&\
+	mkdir -p /home/svn/ &&\
+	mkdir -p /etc/subversion &&\
 	touch /etc/subversion/passwd &&\
     wget --no-check-certificate https://github.com/mfreiholz/iF.SVNAdmin/archive/stable-1.6.2.zip &&\
 	unzip stable-1.6.2.zip -d /opt &&\
@@ -29,9 +27,13 @@ RUN sed -i -e 's/^root::/root:!:/' /etc/shadow
 # Fixing https://github.com/mfreiholz/iF.SVNAdmin/issues/118
 ADD svnadmin/classes/util/global.func.php /opt/svnadmin/classes/util/global.func.php
 
-# Add services configurations
+# PHP 8 compatibility: curly-brace string offset ($s{0}) is a parse error since PHP 8.0
+ADD svnadmin/include/ifcorelib/IF_HtPasswd.class.php /opt/svnadmin/include/ifcorelib/IF_HtPasswd.class.php
+
+# Add services configurations (s6 v3 needs run scripts to be executable)
 ADD apache/ /etc/services.d/apache/
 ADD subversion/ /etc/services.d/subversion/
+RUN chmod +x /etc/services.d/*/run
 
 # Add SVNAuth file
 ADD subversion-access-control /etc/subversion/subversion-access-control
@@ -45,3 +47,6 @@ ENV HOME /home
 
 # Expose ports for http and custom protocol access
 EXPOSE 80 443 3690
+
+# s6-overlay init supervises everything in /etc/services.d
+ENTRYPOINT ["/init"]
